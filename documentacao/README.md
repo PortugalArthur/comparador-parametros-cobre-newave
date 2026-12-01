@@ -1,5 +1,11 @@
 # Comparador de parâmetros — novo modelo × NEWAVE
 
+**Atualização de 11/11/2026:** o próprio comparador contém os geradores de
+Parquet do novo modelo e do NEWAVE. A raiz possui três `.bat`: os dois
+geradores e `EXECUTAR_COMPARADOR.bat`. Há uma distribuição portátil para
+Windows x64 com Python e bibliotecas incluídos.
+[Uso dos geradores e portabilidade](GERADORES_E_PORTABILIDADE.md).
+
 **Retomada em outro chat:** leia [CONTEXTO_PARA_RETOMADA.md](CONTEXTO_PARA_RETOMADA.md),
 atualizado em 09/11/2026, com decisões, regras atuais, auditorias reais e limites conhecidos.
 

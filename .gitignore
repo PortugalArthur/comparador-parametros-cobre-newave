@@ -1,6 +1,9 @@
 __pycache__/
 *.py[cod]
 .python_packages/
+_python/
+/parquet gerado novo modelo/
+/parquet gerado newave/
 .venv/
 venv/
 .pytest_cache/

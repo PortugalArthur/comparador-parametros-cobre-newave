@@ -194,7 +194,7 @@
     dialog.addEventListener("close",()=>{window.removeEventListener("resize",posicionar);dialog.remove();if(botao.isConnected)botao.focus();},{once:true});
     document.body.append(dialog);dialog.showModal();posicionar();window.addEventListener("resize",posicionar);busca.focus();
   }
-  function criarIndicadores(linhas,statusCol,id) {
+  function criarIndicadores(linhas,statusCol,id,linhasSemCoeficientes=[]) {
     const combinacoes=new Set(),reprovadas=new Set(),usinas=new Set(),usinasReprovadas=new Set(),combinacoesComparaveis=new Set(),usinasComparaveis=new Set();
     let dentro=0,fora=0,sc=0;
     for(const r of linhas){
@@ -207,16 +207,18 @@
     }
     const comparaveis=dentro+fora,avaliados=comparaveis+sc,reprovados=fora+sc;
     const taxa=avaliados ? 100*reprovados/avaliados : null,taxaAprovacao=avaliados ? 100*dentro/avaliados : null;
+    const usinasSemCoeficientes=new Set(linhasSemCoeficientes.map(r=>r[0]));
+    const totalUsinas=new Set([...usinas,...usinasSemCoeficientes]).size;
     const tipo=id==="ordem" ? "Ordens" : id.startsWith("medias_") ? "Médias" : id.startsWith("desvio_") ? "Desvios" : ["mensais","anual"].includes(id) ? "Coeficientes" : "Parâmetros";
     const flexao=id==="ordem" || id.startsWith("medias_") ? "as" : "os";
     const dados=[
       ["combinacoes","Combinações usina–mês no recorte",combinacoes.size,`${numero.format(combinacoesComparaveis.size)} com comparação efetiva`,"neutro"],
-      ["usinas","Usinas no recorte",usinas.size,`${numero.format(usinasComparaveis.size)} com comparação efetiva`,"neutro"],
+      ["usinas","Usinas no recorte",totalUsinas,`${numero.format(usinasComparaveis.size)} com comparação efetiva`,"neutro"],
       ["avaliados",tipo+" avaliad"+flexao,avaliados,"Aprovados + reprovados (sc incluído)","neutro"],
       ["sc","Sem comparação (sc)",sc,"Já incluídos nos reprovados","sc"],
       ["combinacoes_aprovadas","Combinações usina–mês aprovadas",combinacoes.size-reprovadas.size,"Todas as grandezas aprovadas; nenhum sc no recorte","aprovacao"],
       ["usinas_aprovadas","Usinas aprovadas no recorte",usinas.size-usinasReprovadas.size,"Nenhuma reprovação ou sc no recorte","aprovacao"],
-      ["aprovados",tipo+" aprovad"+flexao,dentro,"Somente dentro da tolerância","aprovacao"],
+      ["aprovados",tipo+" aprovad"+flexao,dentro,id==="ordem"?"Ordens iguais ou equivalentes":"Somente dentro da tolerância","aprovacao"],
       ["taxa_aprovacao","Taxa de aprovação",taxaAprovacao,`${numero.format(dentro)} aprovad${flexao} / ${numero.format(avaliados)} avaliados · sc incluído`,"aprovacao"],
       ["combinacoes_reprovadas","Combinações usina–mês reprovadas",reprovadas.size,"Ao menos uma grandeza fora da tolerância ou sc","reprovacao"],
       ["usinas_reprovadas","Usinas com ao menos um mês reprovado",usinasReprovadas.size,"Cada usina é contada uma única vez","reprovacao"],
@@ -242,12 +244,17 @@
         el("p",valor===null ? "Sem linhas no recorte" : detalhe,"indicador-detalhe"));
       grade.append(card);
     }
-    secao.append(grade,el("p",id==="geral"
+    secao.append(grade);
+    if(id==="mensais"){
+      const n=usinasSemCoeficientes.size;
+      secao.append(el("p",`${numero.format(n)} usina${n===1?"":"s"} com ordem zero nos dois modelos em todos os meses do recorte, incluída${n===1?"":"s"} no total de usinas. Sem coeficientes AR mensais a avaliar.`,"indicadores-base aviso-ordem-zero"));
+    }
+    secao.append(el("p",id==="geral"
       ? "Indicadores do recorte geral. Reprovados = fora da tolerância + sem comparação. As taxas usam todos os avaliados, inclusive sc."
       : "Base: todas as linhas após os filtros ativos, antes da paginação. O cartão de reprovados reúne fora da tolerância e sem comparação (sc); taxas calculadas sobre todos os avaliados. Uma combinação ou usina com sc é reprovada.","indicadores-base"));
     return secao;
   }
-  function tabela(id, titulo, descricao, colunas, linhas, ordem=0, direcao=1, filtrarStatus=false) {
+  function tabela(id, titulo, descricao, colunas, linhas, ordem=0, direcao=1, filtrarStatus=false, linhasSemCoeficientes=[]) {
     let estado = estados.get(id);
     if (!estado) { estado={ordem,direcao,pagina:0,tamanho:100,status:"todos",filtros:{}}; estados.set(id,estado); }
     const painel = el("section", null, "painel"); painel.dataset.table = id;
@@ -282,9 +289,10 @@
       }
       const statusCol = colunas.findIndex(c=>c.tipo==="status");
       const filtrosAtivos=Object.entries(estado.filtros).map(([i,f])=>[i,f,f.valores===null ? null : new Set(f.valores)]);
-      const visiveis = linhas.filter(r=>(estado.status==="todos" || statusCol<0 || (estado.status==="reprovados" ? r[statusCol]!==0 : r[statusCol]===Number(estado.status))) &&
-        filtrosAtivos.every(([i,f,s])=>atendeFiltro(r[i],colunas[i],f,s)));
-      if(filtrarStatus)conteudo.append(criarIndicadores(visiveis,statusCol,id));
+      const atendeFiltros = r=>(estado.status==="todos" || statusCol<0 || (estado.status==="reprovados" ? r[statusCol]===1 || r[statusCol]===2 : r[statusCol]===Number(estado.status))) &&
+        filtrosAtivos.every(([i,f,s])=>atendeFiltro(r[i],colunas[i],f,s));
+      const visiveis = linhas.filter(atendeFiltros);
+      if(filtrarStatus)conteudo.append(criarIndicadores(visiveis,statusCol,id,linhasSemCoeficientes.filter(atendeFiltros)));
       visiveis.sort((a,b)=>comparar(a[estado.ordem],b[estado.ordem],colunas[estado.ordem].tipo,estado.direcao));
       const paginas=Math.max(1,Math.ceil(visiveis.length/estado.tamanho));
       estado.pagina=Math.min(estado.pagina,paginas-1);
@@ -315,7 +323,7 @@
         colunas.forEach((c,i)=>{
           const v=r[i], td=el("td");
           if(v===null || v===undefined)td.textContent="—";
-          else if(c.tipo==="status")td.append(el("span",nomesStatus[v],"selo "+classesStatus[v]));
+          else if(c.tipo==="status")td.append(el("span",id==="ordem"&&v===0&&r[2]!==r[3]?"Aprovado por equivalência":nomesStatus[v],"selo "+classesStatus[v]));
           else if(c.tipo==="numero" || c.tipo==="percentual"){
             if(typeof v==="number"){
               td.className="numero";td.textContent=c.tipo==="percentual"?percentual.format(v):numero.format(v);
@@ -403,6 +411,12 @@
     if(aba==="mensais")colunas.push(col("Lag","numero"));
     colunas.push(col(nomeA,"numero"),col(nomeB,"numero"),col("Diferença absoluta","numero"),col("Tolerância","numero"),col("Resultado","status"),col("Unidade"));
     if(aba==="mensais")colunas.push(col("Motivo de sc","wrap"),col("Ordem "+nomeA,"numero"),col("Ordem "+nomeB,"numero"));
+    // Contexto dos indicadores: usinas sem nenhum lag mensal nos meses selecionados.
+    // Essas linhas não entram na tabela, nos resultados nem nas taxas.
+    const usinasOrdemZero=new Set(pares.map(p=>p[0]));
+    for(const p of pares)if(p[4][0]!==0 || p[5][0]!==0)usinasOrdemZero.delete(p[0]);
+    const linhasSemCoeficientes=aba==="mensais" ? pares.filter(p=>usinasOrdemZero.has(p[0])).map(p=>
+      [D.usinas[p[0]][0],D.meses[p[1]],null,null,null,null,null,null,"Adimensional","",0,0]) : [];
     const linhas=[];
     for(const p of pares)for(const {campo,i,lag} of campos){
       const a=p[4][i], b=p[5][i];if(lag && a===null && b===null)continue;
@@ -415,7 +429,9 @@
       linhas.push(r);
     }
     const grandeza=aba==="mensais" ? "Coeficientes autorregressivos por lag." : D.nomes_campos[campos[0].i]+".";
-    tabela(aba,tabNames[aba],`${grandeza} Valores armazenados nos parquets, associados pela usina e pelo mês do ano, após validar todos os anos. Cada conjunto mensal aparece uma única vez. Diferença absoluta = |${nomeA} − ${nomeB}|. Use ▾ nos cabeçalhos para combinar filtros nesta tabela.`,colunas,linhas,0,1,true);
+    const criterioOrdem=aba==="ordem" && D.criterio_comparacao_ordem==="exata_ou_ar0_ar1_com_mensal_zerado"
+      ? " Ordem 0 e ordem 1 são aprovadas como equivalentes quando o AR(1) tem coeficiente mensal exatamente zerado, independentemente do anual; os valores e a diferença real são preservados." : "";
+    tabela(aba,tabNames[aba],`${grandeza}${criterioOrdem} Valores armazenados nos parquets, associados pela usina e pelo mês do ano, após validar todos os anos. Cada conjunto mensal aparece uma única vez. Diferença absoluta = |${nomeA} − ${nomeB}|. Use ▾ nos cabeçalhos para combinar filtros nesta tabela.`,colunas,linhas,0,1,true,linhasSemCoeficientes);
   }
 
   function render(){

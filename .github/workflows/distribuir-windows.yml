@@ -1,0 +1,46 @@
+name: Distribuição portátil para Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/distribuir-windows.yml
+      - VERSAO
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: distribuicao-portatil-windows
+
+jobs:
+  distribuir:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Preparar e verificar a distribuição
+        run: python -m infraestrutura.empacotar_portatil --destino dist
+      - name: Publicar ZIP e SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $versao = (Get-Content -Raw -LiteralPath VERSAO).Trim()
+          if ($versao -notmatch '^\d+\.\d+\.\d+$') { throw 'Versão do comparador inválida' }
+          $tag = "v$versao"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) {
+            throw "A tag não corresponde à versão $versao"
+          }
+          gh release view $tag --json tagName *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "A versão $tag já foi publicada."
+            exit 0
+          }
+          gh release create $tag --target $env:GITHUB_SHA --title "Comparador de Parâmetros COBRE × NEWAVE $tag" --notes 'Pacote portátil para Windows x64. Inclui equivalência da ordem PARP entre AR(0) e AR(1) com coeficiente mensal exatamente zero. Extraia todo o ZIP e abra EXECUTAR_COMPARADOR.bat.' dist/COMPARADOR_PORTATIL_WINDOWS_64.zip dist/COMPARADOR_PORTATIL_WINDOWS_64.sha256
+          exit $LASTEXITCODE

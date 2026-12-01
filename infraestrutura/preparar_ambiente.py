@@ -15,6 +15,7 @@ from collections.abc import Mapping
 
 
 PASTA_PROJETO = Path(__file__).resolve().parents[1]
+PYTHON_PORTATIL = Path(sys.executable).resolve().parent == PASTA_PROJETO / "_python"
 ETIQUETA_AMBIENTE = f"{sys.implementation.cache_tag}-{sysconfig.get_platform()}"
 PASTA_DEPENDENCIAS = PASTA_PROJETO / ".python_packages" / ETIQUETA_AMBIENTE
 
@@ -62,10 +63,17 @@ def _dependencia_disponivel(modulo: str, requisito: str) -> bool:
     if not separador:
         return True
     try:
-        versao_atual = importlib.metadata.version(nome_distribuicao.strip())
+        nome_distribuicao = re.sub(r"\[.*?\]", "", nome_distribuicao).strip()
+        versao_atual = importlib.metadata.version(nome_distribuicao)
     except importlib.metadata.PackageNotFoundError:
         return False
-    return _versao_numerica(versao_atual) >= _versao_numerica(versao_minima)
+    if _versao_numerica(versao_atual) < _versao_numerica(versao_minima):
+        return False
+    try:
+        importlib.import_module(modulo)
+    except (ImportError, OSError):
+        return False
+    return True
 
 
 def garantir_dependencias(dependencias: Mapping[str, str]) -> None:
@@ -74,10 +82,16 @@ def garantir_dependencias(dependencias: Mapping[str, str]) -> None:
         mensagem = "Estes programas precisam do Python 3.10 ou mais recente."
         _mostrar_falha(mensagem)
         raise SystemExit(1)
-    _adicionar_pasta_local()
+    if not PYTHON_PORTATIL:
+        _adicionar_pasta_local()
     ausentes = [pacote for modulo, pacote in dependencias.items() if not _dependencia_disponivel(modulo, pacote)]
     if not ausentes:
         return
+
+    if PYTHON_PORTATIL:
+        mensagem = "Bibliotecas ausentes no pacote portátil: " + ", ".join(ausentes)
+        _mostrar_falha(mensagem + "\nExtraia todo o ZIP portátil novamente.")
+        raise SystemExit(1)
 
     PASTA_DEPENDENCIAS.mkdir(parents=True, exist_ok=True)
     print("Preparando as bibliotecas necessárias na primeira execução...", flush=True)
@@ -87,6 +101,8 @@ def garantir_dependencias(dependencias: Mapping[str, str]) -> None:
         "pip",
         "install",
         "--disable-pip-version-check",
+        "--upgrade",
+        "--only-binary=:all:",
         "--target",
         str(PASTA_DEPENDENCIAS),
         *ausentes,
@@ -96,7 +112,8 @@ def garantir_dependencias(dependencias: Mapping[str, str]) -> None:
     except (OSError, subprocess.CalledProcessError) as erro:
         mensagem = (
             "Não foi possível instalar automaticamente as bibliotecas necessárias.\n\n"
-            "Confirme que o computador possui acesso à internet e que o Python foi instalado com o pip.\n\n"
+            "Para executar sem instalação e sem internet, use o pacote portátil completo para Windows 64 bits.\n"
+            "Na versão em código-fonte, confirme o acesso à internet e a instalação do Python com pip.\n\n"
             f"Detalhes: {erro}"
         )
         _mostrar_falha(mensagem)

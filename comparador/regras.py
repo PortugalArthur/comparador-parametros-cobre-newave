@@ -46,7 +46,7 @@ def tolerancia_valor(campo, valor, modelo):
 
 def descricao_precisao(t, *, coeficientes_por_valor=False):
     if t == "ar_order":
-        return "Comparação exata de inteiros"
+        return "Ordens iguais ou AR(0) equivalente a AR(1) com coeficiente mensal exatamente zero"
     if t in ("ar_coefficient", "annual_coefficient"):
         if coeficientes_por_valor:
             return "0,001 × 10^e do formato NEWAVE 0.XXXE±YY, por usina, mês e coeficiente; zero ativo usa e=0"
@@ -76,6 +76,14 @@ def comparar_valores(a, b, tolerancia):
     # Decimal(str(...)) evita reprovar um limite inclusivo por ruído da subtração binária.
     diferenca = abs(Decimal(str(a)) - Decimal(str(b)))
     return float(diferenca), 0 if diferenca <= tolerancia else 1
+
+
+def ordens_equivalentes_por_ar1_zerado(a, b):
+    """Equivalência de classificação da ordem; não aprova outras grandezas."""
+    if {a["ar_order"], b["ar_order"]} != {0, 1}:
+        return False
+    ar1 = a if a["ar_order"] == 1 else b
+    return ar1.get("ar_coefficient_lag_1") == 0
 
 
 def comparar(novo, newave, progresso=lambda _: None):
@@ -113,6 +121,9 @@ def comparar(novo, newave, progresso=lambda _: None):
                     referencia = y if newave.modelo == "NEWAVE" else x
                     limite = tolerancia_valor(c, referencia, "NEWAVE")
                 dif, resultado = comparar_valores(x, y, limite)
+                if c == "ar_order" and ordens_equivalentes_por_ar1_zerado(a, b):
+                    # Preservar ordens, diferença real e tolerância exata de zero.
+                    resultado = 0
                 totais["comparaveis"] += 1
                 totais["dentro" if resultado == 0 else "fora"] += 1
             else:
@@ -135,6 +146,7 @@ def comparar(novo, newave, progresso=lambda _: None):
     resultado = dict(
         versao=6, unidade_comparacao="usina_mes_do_ano",
         criterio_ordens_coeficientes="ordens_iguais_obrigatorias",
+        criterio_comparacao_ordem="exata_ou_ar0_ar1_com_mensal_zerado",
         criterio_coeficientes="precisao_newave_por_coeficiente" if coeficientes_por_valor else "unidade_inteira_precisao",
         criterio_estatisticas="absoluta_fixa_0_01_m3s", tolerancia_estatisticas_m3s=float(TOLERANCIA_MOMENTOS),
         gerado_em=datetime.now().astimezone().isoformat(timespec="seconds"),

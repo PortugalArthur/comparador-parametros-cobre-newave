@@ -10,7 +10,7 @@ import pyarrow.parquet as pq
 
 from comparador.dados import ErroConsistencia, ler_fonte, parear
 from comparador.executar import gerar
-from comparador.regras import comparar, comparar_valores, precisao_newave, tolerancia_valor, MOMENTOS
+from comparador.regras import comparar, comparar_valores, precisao_newave, tolerancia_valor, MOMENTOS, ordens_equivalentes_por_ar1_zerado
 from comparador.relatorio import salvar_html
 
 
@@ -64,6 +64,35 @@ class ComparadorTest(unittest.TestCase):
 
     def fontes(self):
         return ler_fonte(self.novo,"Novo modelo",self.deck),ler_fonte(self.nw,"NEWAVE")
+
+    def test_ordem_zero_equivale_ar1_zerado_sem_aprovar_anual_ou_lag(self):
+        for row in self.a:
+            if row["hydro_id"] == 7 and row["stage_id"] == 17:
+                row.update(ar_order=0, ar_coefficient_lag_1=None, ar_coefficient_lag_2=None,
+                           annual_coefficient=.25)
+        for row in self.b:
+            if row["hydro_id"] == 90 and row["stage_id"] == 0:
+                row.update(ar_order=1, ar_coefficient_lag_1=0., ar_coefficient_lag_2=None,
+                           annual_coefficient=.75)
+        self.gravar()
+        result = comparar(*self.fontes())
+        row = result["linhas"][0]
+        self.assertEqual((row[4][0], row[5][0]), (0, 1))
+        self.assertEqual((row[6][0], row[8][0], row[7][0]), (1., 0., 0))
+        self.assertEqual(row[7][1], 2)  # Não criar coeficiente para o AR(0).
+        self.assertEqual(row[7][result["campos"].index("annual_coefficient")], 1)
+
+    def test_equivalencia_exige_zeros_exatos_e_aplica_nas_duas_direcoes(self):
+        ar0 = dict(ar_order=0)
+        ar1 = dict(ar_order=1, ar_coefficient_lag_1=0., annual_coefficient=0.)
+        self.assertTrue(ordens_equivalentes_por_ar1_zerado(ar0, ar1))
+        self.assertTrue(ordens_equivalentes_por_ar1_zerado(ar1, ar0))
+        for annual in [None, 0., .75, -.2]:
+            self.assertTrue(ordens_equivalentes_por_ar1_zerado(ar0, dict(ar1, annual_coefficient=annual)))
+        for field in ["ar_coefficient_lag_1"]:
+            self.assertFalse(ordens_equivalentes_por_ar1_zerado(ar0, dict(ar1, **{field:1e-15})))
+            self.assertFalse(ordens_equivalentes_por_ar1_zerado(ar0, dict(ar1, **{field:None})))
+        self.assertFalse(ordens_equivalentes_por_ar1_zerado(ar0, dict(ar1, ar_order=2)))
 
     def test_pareia_por_nome_data_com_ids_diferentes_e_inicio_em_agosto(self):
         a,b = self.fontes()
